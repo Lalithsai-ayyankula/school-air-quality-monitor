@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>School Air Quality Monitor</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Syne:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & Variables ───────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #050a0f;
+      --surface:   #0a1520;
+      --surface2:  #0f1e2e;
+      --border:    #1a3348;
+      --accent:    #00e5ff;
+      --accent2:   #ff6b35;
+      --green:     #00ff88;
+      --yellow:    #ffd700;
+      --red:       #ff2d55;
+      --text:      #e8f4fd;
+      --muted:     #5a7a8a;
+      --font-hud:  'Orbitron', monospace;
+      --font-ui:   'Syne', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      overflow-x: hidden;
+    }
+
+    /* ── Scanline + noise overlay ────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none; z-index: 999;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,229,255,0.015) 2px,
+        rgba(0,229,255,0.015) 4px
+      );
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 32px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, #050a0f 0%, #071525 50%, #050a0f 100%);
+      position: sticky; top: 0; z-index: 100;
+    }
+
+    .logo {
+      display: flex; align-items: center; gap: 14px;
+    }
+    .logo-icon {
+      width: 42px; height: 42px;
+      background: linear-gradient(135deg, var(--accent), #0077ff);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 0 20px rgba(0,229,255,0.3);
+    }
+    .logo-text h1 {
+      font-family: var(--font-hud);
+      font-size: 14px; font-weight: 700;
+      letter-spacing: 3px;
+      color: var(--accent);
+      text-shadow: 0 0 20px rgba(0,229,255,0.5);
+    }
+    .logo-text p {
+      font-size: 10px; color: var(--muted);
+      letter-spacing: 2px; margin-top: 2px;
+    }
+
+    .header-right {
+      display: flex; align-items: center; gap: 20px;
+    }
+    .status-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--muted);
+      box-shadow: none;
+      transition: all 0.3s;
+    }
+    .status-dot.live {
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green), 0 0 20px var(--green);
+      animation: pulse-dot 1.5s infinite;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .status-label {
+      font-family: var(--font-mono);
+      font-size: 11px; color: var(--muted);
+      letter-spacing: 1px;
+    }
+    .status-label.live { color: var(--green); }
+
+    #clock {
+      font-family: var(--font-mono);
+      font-size: 13px; color: var(--accent);
+      letter-spacing: 2px;
+    }
+
+    /* ── Main grid ───────────────────────────────────────────────────── */
+    .container {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 24px 32px;
+      display: grid;
+      grid-template-rows: auto auto auto auto;
+      gap: 20px;
+    }
+
+    /* ── Metric cards row ────────────────────────────────────────────── */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .metric-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--card-accent, var(--accent)), transparent);
+    }
+    .metric-card:nth-child(1) { --card-accent: #00e5ff; }
+    .metric-card:nth-child(2) { --card-accent: #ff6b35; }
+    .metric-card:nth-child(3) { --card-accent: #a855f7; }
+    .metric-card:nth-child(4) { --card-accent: var(--green); }
+
+    .metric-label {
+      font-size: 10px; font-weight: 600;
+      letter-spacing: 2px; color: var(--muted);
+      text-transform: uppercase; margin-bottom: 10px;
+    }
+    .metric-value {
+      font-family: var(--font-hud);
+      font-size: 2.4rem; font-weight: 900;
+      line-height: 1;
+      transition: color 0.4s;
+    }
+    .metric-sub {
+      font-size: 11px; color: var(--muted);
+      margin-top: 6px; font-family: var(--font-mono);
+    }
+    .metric-icon {
+      position: absolute; right: 20px; top: 50%;
+      transform: translateY(-50%);
+      font-size: 2.5rem; opacity: 0.07;
+    }
+
+    /* ── Content row: video + chart ─────────────────────────────────── */
+    .content-row {
+      display: grid;
+      grid-template-columns: 1fr 420px;
+      gap: 20px;
+    }
+
+    /* ── Panel base ─────────────────────────────────────────────────── */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface2);
+    }
+    .panel-title {
+      font-family: var(--font-hud);
+      font-size: 11px; letter-spacing: 2px;
+      color: var(--accent);
+    }
+    .panel-badge {
+      font-family: var(--font-mono);
+      font-size: 10px; padding: 3px 8px;
+      background: rgba(0,229,255,0.1);
+      border: 1px solid rgba(0,229,255,0.2);
+      border-radius: 4px; color: var(--accent);
+    }
+    .panel-body { padding: 16px; }
+
+    /* ── Video feed ─────────────────────────────────────────────────── */
+    .video-panel .panel-body { padding: 0; position: relative; }
+
+    #video-frame {
+      width: 100%; display: block;
+      background: #000;
+      min-height: 340px;
+      object-fit: contain;
+    }
+
+    .video-overlay {
+      position: absolute; bottom: 16px; left: 16px;
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .tag {
+      font-family: var(--font-mono);
+      font-size: 10px; padding: 4px 10px;
+      border-radius: 4px; letter-spacing: 1px;
+      background: rgba(0,0,0,0.7);
+      border: 1px solid var(--border);
+    }
+    .tag.green  { border-color: var(--green);  color: var(--green); }
+    .tag.yellow { border-color: var(--yellow); color: var(--yellow); }
+    .tag.red    { border-color: var(--red);    color: var(--red);
+                  animation: blink 0.8s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .tag.cyan   { border-color: var(--accent); color: var(--accent); }
+
+    #no-feed {
+      width: 100%; min-height: 340px;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 12px;
+      color: var(--muted);
+    }
+    #no-feed .big-icon { font-size: 3rem; opacity: 0.3; }
+    #no-feed p { font-size: 13px; letter-spacing: 1px; }
+
+    /* ── Right side panel ───────────────────────────────────────────── */
+    .right-col {
+      display: flex; flex-direction: column; gap: 20px;
+    }
+
+    /* ── Risk gauge ─────────────────────────────────────────────────── */
+    .gauge-wrap {
+      text-align: center; padding: 20px 16px 10px;
+    }
+    .gauge-ring {
+      position: relative; width: 160px; height: 160px;
+      margin: 0 auto 14px;
+    }
+    .gauge-ring svg { transform: rotate(-90deg); }
+    .gauge-bg { fill: none; stroke: var(--border); stroke-width: 10; }
+    .gauge-fill {
+      fill: none; stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 408;
+      stroke-dashoffset: 408;
+      transition: stroke-dashoffset 0.8s ease, stroke 0.4s;
+    }
+    .gauge-center {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+    }
+    .gauge-number {
+      font-family: var(--font-hud);
+      font-size: 2rem; font-weight: 900;
+      line-height: 1;
+    }
+    .gauge-unit {
+      font-size: 9px; color: var(--muted);
+      letter-spacing: 2px; margin-top: 2px;
+    }
+    .risk-label {
+      font-family: var(--font-hud);
+      font-size: 13px; letter-spacing: 3px;
+      font-weight: 700; margin-bottom: 4px;
+    }
+    .risk-desc { font-size: 11px; color: var(--muted); }
+
+    /* ── Chart ──────────────────────────────────────────────────────── */
+    #chart-canvas { width: 100% !important; }
+
+    /* ── Bottom row ──────────────────────────────────────────────────── */
+    .bottom-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 20px;
+    }
+
+    /* ── Vehicle breakdown ───────────────────────────────────────────── */
+    .vehicle-list { display: flex; flex-direction: column; gap: 8px; }
+    .vehicle-row {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .v-label {
+      font-size: 12px; width: 90px; color: var(--text);
+      font-family: var(--font-mono);
+    }
+    .v-bar-wrap {
+      flex: 1; height: 6px; background: var(--border);
+      border-radius: 3px; overflow: hidden;
+    }
+    .v-bar {
+      height: 100%; border-radius: 3px;
+      transition: width 0.5s ease;
+    }
+    .v-count {
+      font-family: var(--font-mono);
+      font-size: 12px; width: 24px; text-align: right;
+      color: var(--accent);
+    }
+
+    /* ── Controls panel ─────────────────────────────────────────────── */
+    .controls { display: flex; flex-direction: column; gap: 12px; }
+
+    .source-select {
+      width: 100%; padding: 10px 14px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text);
+      font-family: var(--font-mono); font-size: 12px;
+      outline: none; cursor: pointer;
+    }
+    .source-select:focus { border-color: var(--accent); }
+
+    #upload-area {
+      border: 2px dashed var(--border);
+      border-radius: 10px; padding: 20px;
+      text-align: center; cursor: pointer;
+      transition: all 0.2s; display: none;
+    }
+    #upload-area:hover, #upload-area.drag-over {
+      border-color: var(--accent);
+      background: rgba(0,229,255,0.04);
+    }
+    #upload-area p { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    #file-input { display: none; }
+
+    .upload-progress {
+      display: none; margin-top: 8px;
+    }
+    .upload-bar-wrap {
+      height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+    }
+    .upload-bar {
+      height: 100%; width: 0%; background: var(--accent);
+      border-radius: 2px; transition: width 0.3s;
+    }
+    .upload-filename {
+      font-family: var(--font-mono); font-size: 10px;
+      color: var(--accent); margin-top: 4px;
+    }
+
+    .btn-row { display: flex; gap: 10px; }
+    .btn {
+      flex: 1; padding: 12px;
+      border: none; border-radius: 8px;
+      font-family: var(--font-hud); font-size: 11px;
+      letter-spacing: 2px; cursor: pointer;
+      transition: all 0.2s; font-weight: 700;
+    }
+    .btn-start {
+      background: linear-gradient(135deg, #00e5ff22, #00e5ff11);
+      border: 1px solid var(--accent); color: var(--accent);
+    }
+    .btn-start:hover:not(:disabled) {
+      background: var(--accent); color: var(--bg);
+      box-shadow: 0 0 20px rgba(0,229,255,0.4);
+    }
+    .btn-stop {
+      background: linear-gradient(135deg, #ff2d5522, #ff2d5511);
+      border: 1px solid var(--red); color: var(--red);
+    }
+    .btn-stop:hover:not(:disabled) {
+      background: var(--red); color: white;
+      box-shadow: 0 0 20px rgba(255,45,85,0.4);
+    }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .conf-row {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .conf-row label {
+      font-size: 10px; color: var(--muted);
+      letter-spacing: 1px; white-space: nowrap;
+    }
+    input[type=range] {
+      flex: 1; accent-color: var(--accent);
+      cursor: pointer;
+    }
+    #conf-val {
+      font-family: var(--font-mono);
+      font-size: 11px; color: var(--accent); width: 32px;
+    }
+
+    /* ── Event log ───────────────────────────────────────────────────── */
+    .log-box {
+      height: 160px; overflow-y: auto;
+      font-family: var(--font-mono); font-size: 11px;
+      line-height: 1.7; color: var(--muted);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+    .log-entry { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .log-entry.alert { color: var(--red); }
+    .log-entry.info  { color: var(--muted); }
+
+    /* ── Alert banner ────────────────────────────────────────────────── */
+    #alert-banner {
+      display: none;
+      padding: 14px 24px;
+      background: linear-gradient(90deg, #3b000080, #1a000080);
+      border: 1px solid var(--red);
+      border-radius: 10px;
+      color: var(--red);
+      font-family: var(--font-hud);
+      font-size: 13px; letter-spacing: 2px;
+      text-align: center;
+      animation: pulse-red 1s infinite;
+    }
+    @keyframes pulse-red {
+      0%,100% { box-shadow: 0 0 10px rgba(255,45,85,0.3); }
+      50%      { box-shadow: 0 0 30px rgba(255,45,85,0.7); }
+    }
+    #alert-banner.show { display: block; }
+
+    /* ── Responsive ─────────────────────────────────────────────────── */
+    @media (max-width: 1100px) {
+      .content-row { grid-template-columns: 1fr; }
+      .right-col { flex-direction: row; flex-wrap: wrap; }
+      .bottom-row { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 700px) {
+      .metrics-row { grid-template-columns: 1fr 1fr; }
+      .bottom-row  { grid-template-columns: 1fr; }
+      header { padding: 12px 16px; }
+      .container { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ───────────────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🏫</div>
+    <div class="logo-text">
+      <h1>AIR QUALITY MONITOR</h1>
+      <p>SCHOOL OUTDOOR ENVIRONMENT SYSTEM · CV-POWERED</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-dot" id="status-dot"></div>
+    <span class="status-label" id="status-label">OFFLINE</span>
+    <span id="clock">--:--:--</span>
+  </div>
+</header>
+
+<!-- ── Main ─────────────────────────────────────────────────────────────── -->
+<div class="container">
+
+  <!-- Alert banner -->
+  <div id="alert-banner">
+    🚨 HIGH POLLUTION ALERT — VENTILATION RECOMMENDED — PARENTS NOTIFIED 🚨
+  </div>
+
+  <!-- Metric cards -->
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="metric-label">Vehicles (Frame / Total)</div>
+      <div class="metric-value" id="m-vehicles" style="color:#00e5ff">--</div>
+      <div class="metric-sub" id="m-density">5-min avg: -- &nbsp;|&nbsp; Peak: --</div>
+      <div class="metric-icon">🚗</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Smog Score</div>
+      <div class="metric-value" id="m-smog" style="color:#ff6b35">--</div>
+      <div class="metric-sub" id="m-smog-label">--</div>
+      <div class="metric-icon">🌫</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Pollution Index</div>
+      <div class="metric-value" id="m-pollution" style="color:#a855f7">--</div>
+      <div class="metric-sub">Formula: (V×0.6) + (S×0.4)</div>
+      <div class="metric-icon">📊</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Session Duration</div>
+      <div class="metric-value" id="m-fps" style="color:#00ff88">--:--</div>
+      <div class="metric-sub" id="m-frame">FPS: -- &nbsp;|&nbsp; Frames: --</div>
+      <div class="metric-icon">⏱</div>
+    </div>
+  </div>
+
+  <!-- Video + right column -->
+  <div class="content-row">
+
+    <!-- Live feed panel -->
+    <div class="panel video-panel">
+      <div class="panel-header">
+        <span class="panel-title">LIVE FEED</span>
+        <span class="panel-badge" id="source-badge">NO SOURCE</span>
+      </div>
+      <div class="panel-body">
+        <div id="no-feed">
+          <div class="big-icon">📷</div>
+          <p>START MONITORING TO VIEW FEED</p>
+        </div>
+        <img id="video-frame" style="display:none" alt="live feed" />
+        <div class="video-overlay">
+          <span class="tag cyan" id="tag-fps">-- FPS</span>
+          <span class="tag" id="tag-risk">RISK: --</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right column -->
+    <div class="right-col">
+
+      <!-- Risk gauge -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">RISK GAUGE</span>
+          <span class="panel-badge" id="risk-badge">LOW</span>
+        </div>
+        <div class="panel-body gauge-wrap">
+          <div class="gauge-ring">
+            <svg viewBox="0 0 160 160" width="160" height="160">
+              <circle class="gauge-bg" cx="80" cy="80" r="65"/>
+              <circle class="gauge-fill" id="gauge-fill" cx="80" cy="80" r="65"/>
+            </svg>
+            <div class="gauge-center">
+              <div class="gauge-number" id="gauge-num">0</div>
+              <div class="gauge-unit">POLLUTION</div>
+            </div>
+          </div>
+          <div class="risk-label" id="risk-label" style="color:var(--green)">● LOW</div>
+          <div class="risk-desc">0–30 Low &nbsp;·&nbsp; 31–60 Moderate &nbsp;·&nbsp; 61+ High</div>
+        </div>
+      </div>
+
+      <!-- Chart -->
+      <div class="panel" style="flex:1">
+        <div class="panel-header">
+          <span class="panel-title">HISTORY</span>
+          <span class="panel-badge">LAST 60 POINTS</span>
+        </div>
+        <div class="panel-body">
+          <canvas id="chart-canvas" height="140"></canvas>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Bottom row -->
+  <div class="bottom-row">
+
+    <!-- Vehicle breakdown -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">VEHICLE BREAKDOWN</span>
+      </div>
+      <div class="panel-body">
+        <div class="vehicle-list" id="vehicle-list">
+          <div style="color:var(--muted);font-size:12px;text-align:center;padding:20px 0">
+            No detections yet
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">CONTROLS</span>
+      </div>
+      <div class="panel-body">
+        <div class="controls">
+          <select class="source-select" id="source-select" onchange="onSourceChange()">
+            <option value="upload">📁 Upload Video</option>
+            <option value="webcam">📷 Webcam</option>
+            <option value="demo">🎮 Demo Mode</option>
+          </select>
+
+          <!-- Upload area -->
+          <div id="upload-area" onclick="document.getElementById('file-input').click()"
+               ondragover="event.preventDefault();this.classList.add('drag-over')"
+               ondragleave="this.classList.remove('drag-over')"
+               ondrop="onDrop(event)">
+            <div style="font-size:1.8rem">📂</div>
+            <p>Click or drag & drop video here<br>MP4 · AVI · MOV · MKV</p>
+            <input type="file" id="file-input" accept="video/*" onchange="onFileSelect(event)" />
+          </div>
+
+          <div class="upload-progress" id="upload-progress">
+            <div class="upload-bar-wrap">
+              <div class="upload-bar" id="upload-bar"></div>
+            </div>
+            <div class="upload-filename" id="upload-filename"></div>
+          </div>
+
+          <div class="conf-row">
+            <label>CONFIDENCE</label>
+            <input type="range" id="conf-slider" min="5" max="90" value="15"
+                   oninput="document.getElementById('conf-val').textContent=this.value+'%'" />
+            <span id="conf-val">15%</span>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-start" id="btn-start" onclick="startMonitoring()">▶ START</button>
+            <button class="btn btn-stop"  id="btn-stop"  onclick="stopMonitoring()" disabled>⏹ STOP</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Event log -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">EVENT LOG</span>
+        <span class="panel-badge" id="log-count">0 EVENTS</span>
+      </div>
+      <div class="panel-body">
+        <div class="log-box" id="log-box"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Chart.js CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<script>
+  // ── Config ───────────────────────────────────────────────────────────────
+  const API = 'http://localhost:5000/api';
+  let polling = null;
+  let uploadedPath = null;
+  let logEntries = [];
+  let chart = null;
+
+  // ── Clock ────────────────────────────────────────────────────────────────
+  function updateClock() {
+    const now = new Date();
+    document.getElementById('clock').textContent =
+      now.toTimeString().slice(0, 8);
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // ── Source select ─────────────────────────────────────────────────────────
+  function onSourceChange() {
+    const v = document.getElementById('source-select').value;
+    document.getElementById('upload-area').style.display =
+      v === 'upload' ? 'block' : 'none';
+  }
+  onSourceChange(); // init
+
+  // ── File handling ─────────────────────────────────────────────────────────
+  function onDrop(e) {
+    e.preventDefault();
+    document.getElementById('upload-area').classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) uploadFile(file);
+  }
+  function onFileSelect(e) {
+    const file = e.target.files[0];
+    if (file) uploadFile(file);
+  }
+
+  async function uploadFile(file) {
+    const prog     = document.getElementById('upload-progress');
+    const bar      = document.getElementById('upload-bar');
+    const nameEl   = document.getElementById('upload-filename');
+
+    prog.style.display = 'block';
+    nameEl.textContent = file.name;
+    bar.style.width    = '10%';
+
+    const fd = new FormData();
+    fd.append('video', file);
+
+    try {
+      bar.style.width = '40%';
+      const res  = await fetch(`${API}/upload`, { method: 'POST', body: fd });
+      bar.style.width = '90%';
+      const data = await res.json();
+
+      if (data.ok) {
+        bar.style.width = '100%';
+        nameEl.textContent = `✅ ${file.name}  (${data.duration}s · ${data.frames} frames)`;
+        uploadedPath = 'uploaded'; // already started by /api/upload
+        setRunning(true);
+        startPolling();
+        addLog(`📁 Uploaded: ${file.name}`, 'info');
+      } else {
+        nameEl.textContent = `❌ ${data.error}`;
+        bar.style.width = '0%';
+      }
+    } catch (err) {
+      nameEl.textContent = `❌ Cannot connect to backend (is api.py running?)`;
+      bar.style.width = '0%';
+    }
+  }
+
+  // ── Start / Stop ──────────────────────────────────────────────────────────
+  async function startMonitoring() {
+    const source = document.getElementById('source-select').value;
+
+    // Upload mode: uploadFile() already started the backend
+    if (source === 'upload') {
+      const fileInput = document.getElementById('file-input');
+      if (!fileInput.files.length) {
+        alert('Please select a video file first.');
+        return;
+      }
+      uploadFile(fileInput.files[0]);
+      return;
+    }
+
+    try {
+      const res  = await fetch(`${API}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setRunning(true);
+        startPolling();
+        addLog(`▶ Started: ${data.source}`, 'info');
+      } else {
+        alert(data.error);
+      }
+    } catch {
+      alert('Cannot connect to backend.\nMake sure  python api.py  is running.');
+    }
+  }
+
+  async function stopMonitoring() {
+    try {
+      await fetch(`${API}/stop`, { method: 'POST' });
+    } catch {}
+    setRunning(false);
+    stopPolling();
+    addLog('⏹ Monitoring stopped.', 'info');
+    document.getElementById('status-dot').classList.remove('live');
+    document.getElementById('status-label').textContent  = 'OFFLINE';
+    document.getElementById('status-label').classList.remove('live');
+    document.getElementById('alert-banner').classList.remove('show');
+    document.getElementById('video-frame').style.display = 'none';
+    document.getElementById('no-feed').style.display     = 'flex';
+  }
+
+  function setRunning(yes) {
+    document.getElementById('btn-start').disabled = yes;
+    document.getElementById('btn-stop').disabled  = !yes;
+    if (yes) {
+      document.getElementById('status-dot').classList.add('live');
+      document.getElementById('status-label').textContent = 'LIVE';
+      document.getElementById('status-label').classList.add('live');
+    }
+  }
+
+  // ── Polling ───────────────────────────────────────────────────────────────
+  function startPolling() {
+    if (polling) clearInterval(polling);
+    polling = setInterval(fetchStatus, 300);
+    fetchStatus();
+  }
+  function stopPolling() {
+    if (polling) { clearInterval(polling); polling = null; }
+  }
+
+  async function fetchStatus() {
+    try {
+      const [statusRes, frameRes] = await Promise.all([
+        fetch(`${API}/status`),
+        fetch(`${API}/frame`),
+      ]);
+      const status = await statusRes.json();
+      const frame  = await frameRes.json();
+      updateUI(status, frame.frame);
+
+      // Stop polling if backend stopped
+      if (!status.running) {
+        stopPolling();
+        setRunning(false);
+      }
+    } catch {}
+  }
+
+  // ── Update UI ─────────────────────────────────────────────────────────────
+  const RISK_COLORS = { Low: '#00ff88', Moderate: '#ffd700', High: '#ff2d55' };
+  const VEHICLE_COLORS = {
+    Car: '#00e5ff', Truck: '#a855f7', Bus: '#ff6b35',
+    Motorcycle: '#ffd700', Bicycle: '#00ff88', Train: '#ff2d55',
+  };
+
+  function updateUI(s, frameB64) {
+    // Metrics
+    setText('m-vehicles',   `${s.vehicle_count} / ${s.total_vehicles}`);
+    setText('m-density',    `5-min avg: ${s.window_avg}  |  Peak: ${s.peak_vehicles}`);
+    setText('m-smog',       s.smog_score);
+    setText('m-smog-label', s.smog_label);
+    setText('m-pollution',  s.pollution_index);
+    setText('m-fps',        s.session_duration ?? '--:--');
+    setText('m-frame',      `FPS: ${s.fps}  |  Frames: ${s.frame_idx}`);
+
+    // Risk colour
+    const rc = RISK_COLORS[s.risk_level] || '#aaa';
+    document.getElementById('m-pollution').style.color = rc;
+    document.getElementById('m-vehicles').style.color  =
+      s.vehicle_count > 0 ? '#00e5ff' : '#5a7a8a';
+
+    // Gauge
+    const pct = Math.min(s.pollution_index / 100, 1);
+    const circumference = 2 * Math.PI * 65; // 408.4
+    const offset = circumference * (1 - pct);
+    const g = document.getElementById('gauge-fill');
+    g.style.strokeDashoffset = offset;
+    g.style.stroke           = rc;
+    setText('gauge-num', Math.round(s.pollution_index));
+
+    // Risk label
+    const rl = document.getElementById('risk-label');
+    rl.style.color   = rc;
+    rl.textContent   = `● ${(s.risk_level || 'LOW').toUpperCase()}`;
+    document.getElementById('risk-badge').textContent = s.risk_level || 'LOW';
+
+    // Tag overlay
+    const tagRisk = document.getElementById('tag-risk');
+    tagRisk.textContent = `RISK: ${s.risk_level}`;
+    tagRisk.className   = `tag ${
+      s.risk_level === 'High' ? 'red' :
+      s.risk_level === 'Moderate' ? 'yellow' : 'green'
+    }`;
+    setText('tag-fps', `${s.fps} FPS`);
+    document.getElementById('source-badge').textContent = s.source || '--';
+
+    // Alert banner
+    if (s.risk_level === 'High') {
+      document.getElementById('alert-banner').classList.add('show');
+    } else {
+      document.getElementById('alert-banner').classList.remove('show');
+    }
+
+    // Video frame
+    if (frameB64) {
+      const img = document.getElementById('video-frame');
+      img.src = 'data:image/jpeg;base64,' + frameB64;
+      img.style.display  = 'block';
+      document.getElementById('no-feed').style.display = 'none';
+    }
+
+    // Vehicle breakdown
+    renderVehicles(s.class_counts || {});
+
+    // New alerts from backend
+    if (s.alerts && s.alerts.length) {
+      const latest = s.alerts[0];
+      if (!logEntries.includes(latest)) {
+        addLog(latest, latest.includes('ALERT') ? 'alert' : 'info');
+      }
+    }
+
+    // Fetch chart history periodically
+    if (s.frame_idx % 10 === 0) fetchHistory();
+  }
+
+  function setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val ?? '--';
+  }
+
+  function renderVehicles(counts) {
+    const list = document.getElementById('vehicle-list');
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+
+    if (total === 0) {
+      list.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:20px 0">No vehicles detected</div>';
+      return;
+    }
+
+    list.innerHTML = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, count]) => {
+        const pct   = Math.round((count / Math.max(total, 1)) * 100);
+        const color = VEHICLE_COLORS[label] || '#aaa';
+        return `
+          <div class="vehicle-row">
+            <span class="v-label">${label}</span>
+            <div class="v-bar-wrap">
+              <div class="v-bar" style="width:${pct}%;background:${color}"></div>
+            </div>
+            <span class="v-count">${count}</span>
+          </div>`;
+      }).join('');
+  }
+
+  // ── Chart ─────────────────────────────────────────────────────────────────
+  function initChart() {
+    const ctx = document.getElementById('chart-canvas').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: 'Pollution Index',
+            data: [], borderColor: '#ff4b4b',
+            backgroundColor: 'rgba(255,75,75,0.08)',
+            borderWidth: 2, pointRadius: 0, fill: true, tension: 0.4,
+          },
+          {
+            label: 'Smog Score',
+            data: [], borderColor: '#ff8c00',
+            borderWidth: 1.5, pointRadius: 0,
+            borderDash: [4, 4], fill: false, tension: 0.4,
+          },
+          {
+            label: 'Vehicles',
+            data: [], borderColor: '#00e5ff',
+            borderWidth: 1.5, pointRadius: 0,
+            borderDash: [2, 4], fill: false, tension: 0.4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        animation: { duration: 300 },
+        plugins: {
+          legend: {
+            labels: {
+              color: '#5a7a8a', font: { size: 10 },
+              boxWidth: 12, padding: 10,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: { color: '#5a7a8a', maxTicksLimit: 6, font: { size: 9 } },
+            grid:  { color: '#1a3348' },
+          },
+          y: {
+            min: 0, max: 100,
+            ticks: { color: '#5a7a8a', font: { size: 9 } },
+            grid:  { color: '#1a3348' },
+          },
+        },
+      },
+    });
+  }
+
+  async function fetchHistory() {
+    try {
+      const res  = await fetch(`${API}/history?n=60`);
+      const data = await res.json();
+      if (!chart || !data.length) return;
+
+      chart.data.labels                  = data.map(d => d.time);
+      chart.data.datasets[0].data        = data.map(d => d.pollution);
+      chart.data.datasets[1].data        = data.map(d => d.smog);
+      chart.data.datasets[2].data        = data.map(d => d.vehicles);
+      chart.update('none');
+    } catch {}
+  }
+
+  // ── Log ───────────────────────────────────────────────────────────────────
+  function addLog(msg, type = 'info') {
+    logEntries.unshift(msg);
+    if (logEntries.length > 50) logEntries.pop();
+
+    const box = document.getElementById('log-box');
+    box.innerHTML = logEntries
+      .map(m => `<div class="log-entry ${m.includes('ALERT') || m.includes('🚨') ? 'alert' : 'info'}">${m}</div>`)
+      .join('');
+
+    document.getElementById('log-count').textContent = logEntries.length + ' EVENTS';
+  }
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+  initChart();
+  onSourceChange();
+</script>
+</body>
+</html>

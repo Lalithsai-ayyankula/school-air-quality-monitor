@@ -1,0 +1,26 @@
+# ──────────────────────────────────────────────────────────────────
+# requirements.txt
+# School Air Quality Monitor – Python dependencies
+# Install with:  pip install -r requirements.txt
+# ──────────────────────────────────────────────────────────────────
+
+# Core computer vision
+opencv-python>=4.8.0
+
+# YOLOv8 (auto-downloads model weights on first run)
+ultralytics>=8.0.0
+
+# Dashboard
+streamlit>=1.32.0
+
+# Numerical computing
+numpy>=1.24.0
+
+# Plotting
+matplotlib>=3.7.0
+
+# Data tables in Streamlit
+pandas>=2.0.0
+
+# Optional: for structured logging / timestamps
+python-dateutil>=2.8.0
